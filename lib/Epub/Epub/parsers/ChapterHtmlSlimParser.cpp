@@ -441,7 +441,8 @@ void ChapterHtmlSlimParser::flushLongTextRunIfNeeded() {
       (horizontalInset < viewportWidth) ? static_cast<uint16_t>(viewportWidth - horizontalInset) : viewportWidth;
   if (!currentTextBlock->layoutAndExtractLines(
           renderer, fontId, effectiveWidth,
-          [this](const std::shared_ptr<TextBlock>& textBlock) { addLineToPage(textBlock); }, false)) {
+          [this](const std::shared_ptr<TextBlock>& textBlock) { addLineToPage(textBlock); }, false, avoidZone,
+          currentPageNextY, effectiveLineHeight(), viewportHeight)) {
     LOG_ERR("EHP", "Failed to lay out long text run");
     lowMemoryAbort = true;
     return;
@@ -2604,9 +2605,13 @@ void ChapterHtmlSlimParser::makePages() {
   const uint16_t effectiveWidth =
       (horizontalInset < viewportWidth) ? static_cast<uint16_t>(viewportWidth - horizontalInset) : viewportWidth;
 
+  // startY is the page-relative Y where this paragraph's first line will land
+  // (currentPageNextY after top margin/padding, matching addLineToPage). The
+  // avoid breaker uses it to predict which lines fall in the dead-pixel band.
   if (!currentTextBlock->layoutAndExtractLines(
           renderer, fontId, effectiveWidth,
-          [this](const std::shared_ptr<TextBlock>& textBlock) { addLineToPage(textBlock); })) {
+          [this](const std::shared_ptr<TextBlock>& textBlock) { addLineToPage(textBlock); }, true, avoidZone,
+          currentPageNextY, lineHeight, viewportHeight)) {
     LOG_ERR("EHP", "Failed to lay out text block");
     lowMemoryAbort = true;
     return;

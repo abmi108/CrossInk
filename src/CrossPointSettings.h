@@ -379,6 +379,13 @@ class CrossPointSettings {
 
   // Reader screen margin settings
   uint8_t screenMargin = 5;
+  // Dead-pixel corner avoidance: number of lines (from the physical top edge of
+  // the reading area) whose text wraps inward to skip a hardware dead-pixel
+  // patch, and how far (percent of reading width) they wrap in from the patch
+  // side. 0 lines = feature off. The affected corner is derived from the
+  // current orientation so it always tracks the physical patch.
+  uint8_t readerAvoidLines = 0;
+  uint8_t readerAvoidInsetPct = 20;
   // Show EPUB publisher pagebreak labels in the reader margin when present.
   uint8_t publisherPageNumbers = 0;
   // OPDS browser settings
@@ -387,6 +394,9 @@ class CrossPointSettings {
   char opdsPassword[64] = "";
   // Hide battery percentage
   uint8_t hideBatteryPercentage = HIDE_NEVER;
+  // Draw the UI header on two lines so battery/right-corner info drops to a
+  // second row, keeping a dead-pixel patch in the top-right corner clear.
+  uint8_t headerTwoLine = 0;
   // Long-press page turn button behavior
   uint8_t longPressButtonBehavior = OFF;
   // UI Theme

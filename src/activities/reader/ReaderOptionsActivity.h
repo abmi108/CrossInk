@@ -44,6 +44,7 @@ class ReaderOptionsActivity final : public Activity {
   void openScreenMarginPicker(const SettingInfo& setting);
   void toggleCurrentSetting();
   void openLineHeightPicker();
+  void openAvoidZonePicker(const SettingInfo& setting, bool isPercent);
   void persistReaderSettings();
   void persistGlobalSettings();
   void beginGlobalSettingsEdit();

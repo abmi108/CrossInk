@@ -681,6 +681,12 @@ uint8_t effectiveReaderLeftMargin() {
                                        : SETTINGS.screenMargin;
 }
 
+// Current dead-pixel corner-avoidance settings, passed into the section layout
+// pipeline so cached layouts invalidate and regenerate when these change.
+AvoidZoneParams currentAvoidZoneParams() {
+  return AvoidZoneParams{SETTINGS.readerAvoidLines, SETTINGS.readerAvoidInsetPct};
+}
+
 struct ReaderViewportLayout {
   int marginTop;
   int marginRight;
@@ -3563,7 +3569,7 @@ void EpubReaderActivity::render(RenderLock&& lock) {
                                     SETTINGS.forceParagraphIndents, SETTINGS.paragraphAlignment, viewportWidth,
                                     viewportHeight, SETTINGS.hyphenationEnabled, SETTINGS.embeddedStyle,
                                     SETTINGS.imageRendering, SETTINGS.bionicReadingEnabled,
-                                    SETTINGS.guideReadingEnabled, renderMode)) {
+                                    SETTINGS.guideReadingEnabled, renderMode, currentAvoidZoneParams())) {
         section.reset();
         return false;
       }
@@ -3606,7 +3612,8 @@ void EpubReaderActivity::render(RenderLock&& lock) {
             fontId, SETTINGS.getReaderLineCompression(), SETTINGS.extraParagraphSpacing, SETTINGS.forceParagraphIndents,
             SETTINGS.paragraphAlignment, viewportWidth, viewportHeight, SETTINGS.hyphenationEnabled,
             profile.embeddedStyle, SETTINGS.imageRendering, profile.bionicReadingEnabled, profile.guideReadingEnabled,
-            popupFn, &attemptImagesWereSuppressed, &attemptLayoutAbortedForLowMemory, profile.renderMode, buildOptions);
+            popupFn, &attemptImagesWereSuppressed, &attemptLayoutAbortedForLowMemory, profile.renderMode, buildOptions,
+            currentAvoidZoneParams());
         imagesWereSuppressed = imagesWereSuppressed || attemptImagesWereSuppressed;
         layoutAbortedForLowMemory = attemptLayoutAbortedForLowMemory;
         if (buildSucceeded) {
@@ -3937,7 +3944,8 @@ void EpubReaderActivity::silentIndexNextChapterIfNeeded(const uint16_t viewportW
                                   SETTINGS.extraParagraphSpacing, SETTINGS.forceParagraphIndents,
                                   SETTINGS.paragraphAlignment, viewportWidth, viewportHeight,
                                   SETTINGS.hyphenationEnabled, SETTINGS.embeddedStyle, SETTINGS.imageRendering,
-                                  SETTINGS.bionicReadingEnabled, SETTINGS.guideReadingEnabled, renderMode)) {
+                                  SETTINGS.bionicReadingEnabled, SETTINGS.guideReadingEnabled, renderMode,
+                                  currentAvoidZoneParams())) {
     LOG_DBG("ERS",
             "Skipping silent next-chapter indexing: cache already exists (chapter=%d pages=%u free=%u maxAlloc=%u)",
             nextSpineIndex, nextSection.pageCount, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
@@ -3976,7 +3984,8 @@ void EpubReaderActivity::silentIndexNextChapterIfNeeded(const uint16_t viewportW
         SETTINGS.getReaderFontId(), SETTINGS.getReaderLineCompression(), SETTINGS.extraParagraphSpacing,
         SETTINGS.forceParagraphIndents, SETTINGS.paragraphAlignment, viewportWidth, viewportHeight,
         SETTINGS.hyphenationEnabled, profile.embeddedStyle, SETTINGS.imageRendering, profile.bionicReadingEnabled,
-        profile.guideReadingEnabled, nullptr, nullptr, &layoutAbortedForLowMemory, profile.renderMode);
+        profile.guideReadingEnabled, nullptr, nullptr, &layoutAbortedForLowMemory, profile.renderMode,
+        SectionBuildOptions{}, currentAvoidZoneParams());
     if (buildSucceeded) {
       usedRenderMode = profile.renderMode;
       LOG_DBG(
@@ -3998,7 +4007,8 @@ void EpubReaderActivity::silentIndexNextChapterIfNeeded(const uint16_t viewportW
         SETTINGS.getReaderFontId(), SETTINGS.getReaderLineCompression(), SETTINGS.extraParagraphSpacing,
         SETTINGS.forceParagraphIndents, SETTINGS.paragraphAlignment, viewportWidth, viewportHeight,
         SETTINGS.hyphenationEnabled, profile.embeddedStyle, SETTINGS.imageRendering, profile.bionicReadingEnabled,
-        profile.guideReadingEnabled, nullptr, nullptr, &layoutAbortedForLowMemory, profile.renderMode);
+        profile.guideReadingEnabled, nullptr, nullptr, &layoutAbortedForLowMemory, profile.renderMode,
+        SectionBuildOptions{}, currentAvoidZoneParams());
     if (buildSucceeded) {
       safeModeBuildSucceeded = true;
       usedRenderMode = profile.renderMode;
@@ -4548,7 +4558,8 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
   bool loadedSection = section->loadSectionFile(
       readerFontId, SETTINGS.getReaderLineCompression(), SETTINGS.extraParagraphSpacing, SETTINGS.forceParagraphIndents,
       SETTINGS.paragraphAlignment, viewportWidth, viewportHeight, SETTINGS.hyphenationEnabled, SETTINGS.embeddedStyle,
-      SETTINGS.imageRendering, SETTINGS.bionicReadingEnabled, SETTINGS.guideReadingEnabled, selectedRenderMode);
+      SETTINGS.imageRendering, SETTINGS.bionicReadingEnabled, SETTINGS.guideReadingEnabled, selectedRenderMode,
+      currentAvoidZoneParams());
 
   if (!loadedSection) {
     if (!MemoryBudget::hasHeapForOptionalEpubRebuild("SLP", "EPUB sleep-page cache rebuild", spineIndex)) {
@@ -4585,7 +4596,8 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
           readerFontId, SETTINGS.getReaderLineCompression(), SETTINGS.extraParagraphSpacing,
           SETTINGS.forceParagraphIndents, SETTINGS.paragraphAlignment, viewportWidth, viewportHeight,
           SETTINGS.hyphenationEnabled, profile.embeddedStyle, SETTINGS.imageRendering, profile.bionicReadingEnabled,
-          profile.guideReadingEnabled, []() {}, nullptr, &layoutAbortedForLowMemory, profile.renderMode);
+          profile.guideReadingEnabled, []() {}, nullptr, &layoutAbortedForLowMemory, profile.renderMode,
+          SectionBuildOptions{}, currentAvoidZoneParams());
       if (buildSucceeded) {
         usedRenderMode = profile.renderMode;
       }
@@ -4605,7 +4617,8 @@ bool EpubReaderActivity::drawCurrentPageToBuffer(const std::string& filePath, Gf
           readerFontId, SETTINGS.getReaderLineCompression(), SETTINGS.extraParagraphSpacing,
           SETTINGS.forceParagraphIndents, SETTINGS.paragraphAlignment, viewportWidth, viewportHeight,
           SETTINGS.hyphenationEnabled, profile.embeddedStyle, SETTINGS.imageRendering, profile.bionicReadingEnabled,
-          profile.guideReadingEnabled, []() {}, nullptr, &layoutAbortedForLowMemory, profile.renderMode);
+          profile.guideReadingEnabled, []() {}, nullptr, &layoutAbortedForLowMemory, profile.renderMode,
+          SectionBuildOptions{}, currentAvoidZoneParams());
       if (buildSucceeded) {
         safeModeBuildSucceeded = true;
         usedRenderMode = profile.renderMode;

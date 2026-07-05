@@ -142,9 +142,18 @@ void LyraTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
   // Position icon at right edge, drawBatteryRight will place text to the left
   const int batteryX = rect.x + rect.width - 12 - LyraMetrics::values.batteryWidth;
   const int batteryY = rect.y + homeHeaderTopInset;
-  drawBatteryRight(renderer,
-                   Rect{batteryX, batteryY, LyraMetrics::values.batteryWidth, LyraMetrics::values.batteryHeight},
-                   showBatteryPercentage);
+  if (SETTINGS.headerTwoLine) {
+    // Two-line header: keep the top-right corner (possible dead-pixel patch)
+    // clear by drawing the battery on the left of the first row instead.
+    drawBatteryLeft(renderer,
+                    Rect{rect.x + LyraMetrics::values.contentSidePadding, batteryY,
+                         LyraMetrics::values.batteryWidth, LyraMetrics::values.batteryHeight},
+                    showBatteryPercentage);
+  } else {
+    drawBatteryRight(renderer,
+                     Rect{batteryX, batteryY, LyraMetrics::values.batteryWidth, LyraMetrics::values.batteryHeight},
+                     showBatteryPercentage);
+  }
 
   int maxTitleWidth = title != nullptr ? renderer.getTextWidth(UI_12_FONT_ID, title, EpdFontFamily::BOLD) : 0;
   int maxSubtitleWidth =

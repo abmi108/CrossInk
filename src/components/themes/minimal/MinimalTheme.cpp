@@ -397,9 +397,19 @@ void MinimalTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char
       SETTINGS.hideBatteryPercentage != CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
   const int batteryX = rect.x + rect.width - 12 - MinimalMetrics::values.batteryWidth;
   const int batteryY = rect.y + homeHeaderTopInset;
-  drawBatteryRight(renderer,
-                   Rect{batteryX, batteryY, MinimalMetrics::values.batteryWidth, MinimalMetrics::values.batteryHeight},
-                   showBatteryPercentage);
+  if (SETTINGS.headerTwoLine) {
+    // Two-line header: keep the top-right corner (possible dead-pixel patch)
+    // clear by drawing the battery on the left of the first row instead.
+    drawBatteryLeft(renderer,
+                    Rect{rect.x + MinimalMetrics::values.contentSidePadding, batteryY,
+                         MinimalMetrics::values.batteryWidth, MinimalMetrics::values.batteryHeight},
+                    showBatteryPercentage);
+  } else {
+    drawBatteryRight(
+        renderer,
+        Rect{batteryX, batteryY, MinimalMetrics::values.batteryWidth, MinimalMetrics::values.batteryHeight},
+        showBatteryPercentage);
+  }
 
   if (title) {
     constexpr int titleInsetX = 12;

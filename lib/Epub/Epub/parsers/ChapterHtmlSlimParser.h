@@ -59,6 +59,7 @@ class ChapterHtmlSlimParser {
   uint8_t paragraphAlignment;
   uint16_t viewportWidth;
   uint16_t viewportHeight;
+  AvoidZone avoidZone;  // dead-pixel corner reflow geometry; inactive by default
   bool hyphenationEnabled;
   bool bionicReadingEnabled;
   bool guideReadingEnabled;
@@ -212,7 +213,7 @@ class ChapterHtmlSlimParser {
       const std::string& contentBase, const std::string& imageBasePath, const uint8_t imageRendering = 0,
       std::vector<std::string> tocAnchors = {}, const std::function<void()>& popupFn = nullptr,
       CssParser* cssParser = nullptr, const EpubRenderMode renderMode = EpubRenderMode::CrossInkDefault,
-      std::string previewAnchor = {}, const uint16_t previewMaxPages = 0)
+      std::string previewAnchor = {}, const uint16_t previewMaxPages = 0, const AvoidZone& avoidZone = {})
 
       : epub(epub),
         filepath(filepath),
@@ -224,6 +225,7 @@ class ChapterHtmlSlimParser {
         paragraphAlignment(paragraphAlignment),
         viewportWidth(viewportWidth),
         viewportHeight(viewportHeight),
+        avoidZone(avoidZone),
         hyphenationEnabled(hyphenationEnabled),
         bionicReadingEnabled(bionicReadingEnabled),
         guideReadingEnabled(guideReadingEnabled),

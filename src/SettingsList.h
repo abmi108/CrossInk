@@ -286,6 +286,8 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
     add(SettingInfo::Enum(StrId::STR_HIDE_BATTERY, &CrossPointSettings::hideBatteryPercentage,
                           {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS}, "hideBatteryPercentage",
                           StrId::STR_CAT_DISPLAY));
+    add(SettingInfo::Toggle(StrId::STR_HEADER_TWO_LINE, &CrossPointSettings::headerTwoLine, "headerTwoLine",
+                            StrId::STR_CAT_DISPLAY));
     add(SettingInfo::Enum(StrId::STR_HIDE_CLOCK, &CrossPointSettings::hideClock,
                           {StrId::STR_NEVER, StrId::STR_IN_READER, StrId::STR_ALWAYS}, "hideClock",
                           StrId::STR_CAT_DISPLAY)
@@ -331,6 +333,10 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
                                 CrossPointSettings::LANDSCAPE_CCW, CrossPointSettings::INVERTED}));
     add(SettingInfo::Value(StrId::STR_SCREEN_MARGIN, &CrossPointSettings::screenMargin, {5, 40, 5}, "screenMargin",
                            StrId::STR_CAT_READER));
+    add(SettingInfo::Value(StrId::STR_AVOID_CORNER_LINES, &CrossPointSettings::readerAvoidLines, {0, 8, 1},
+                           "readerAvoidLines", StrId::STR_CAT_READER));
+    add(SettingInfo::Value(StrId::STR_AVOID_CORNER_WIDTH, &CrossPointSettings::readerAvoidInsetPct, {5, 50, 5},
+                           "readerAvoidInsetPct", StrId::STR_CAT_READER));
     add(SettingInfo::Toggle(StrId::STR_PUBLISHER_PAGE_NUMBERS, &CrossPointSettings::publisherPageNumbers,
                             "publisherPageNumbers", StrId::STR_CAT_READER));
     add(SettingInfo::Enum(
@@ -728,6 +734,8 @@ inline std::vector<SettingInfo> buildGroupedReaderSettingsList(const std::vector
   readerSettings.push_back(SettingInfo::SectionHeader(StrId::STR_READER_PAGE_LAYOUT));
   addReaderSetting(StrId::STR_LINE_SPACING);
   addReaderSetting(StrId::STR_SCREEN_MARGIN);
+  addReaderSetting(StrId::STR_AVOID_CORNER_LINES);
+  addReaderSetting(StrId::STR_AVOID_CORNER_WIDTH);
   addReaderSetting(StrId::STR_PARA_ALIGNMENT);
   addReaderSetting(StrId::STR_EXTRA_SPACING);
   addReaderSetting(StrId::STR_FORCE_PARAGRAPH_INDENTS);
@@ -788,9 +796,11 @@ inline std::vector<SettingInfo> buildReaderFontSettingsList(const std::vector<Se
 
 inline std::vector<SettingInfo> buildReaderPageLayoutSettingsList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> settings;
-  settings.reserve(6);
+  settings.reserve(8);
   addSettingByName(settings, allSettings, StrId::STR_ORIENTATION);
   addSettingByName(settings, allSettings, StrId::STR_SCREEN_MARGIN);
+  addSettingByName(settings, allSettings, StrId::STR_AVOID_CORNER_LINES);
+  addSettingByName(settings, allSettings, StrId::STR_AVOID_CORNER_WIDTH);
   addSettingByName(settings, allSettings, StrId::STR_PARA_ALIGNMENT);
   addSettingByName(settings, allSettings, StrId::STR_HYPHENATION);
   addSettingByName(settings, allSettings, StrId::STR_EXTRA_SPACING);
@@ -877,6 +887,7 @@ inline std::vector<SettingInfo> buildGroupedDisplaySettingsList(const std::vecto
 
   displaySettings.push_back(SettingInfo::Submenu(StrId::STR_DISPLAY_SLEEP_SCREEN, SettingAction::DisplaySleepScreen));
   addDisplaySetting(StrId::STR_HIDE_BATTERY);
+  addDisplaySetting(StrId::STR_HEADER_TWO_LINE);
   if (halClock.isAvailable()) {
     addDisplaySetting(StrId::STR_HIDE_CLOCK);
   }

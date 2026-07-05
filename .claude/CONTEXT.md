@@ -22,6 +22,7 @@ Keep this file focused on repo-specific gotchas that are worth reusing in future
 - `lib/Epub/Epub/Page.cpp`: images must render only in `GfxRenderer::BW`; grayscale passes are text anti-aliasing passes only.
 - Kindle EPUBs may contain paired high-res and old-Kindle fallback images. `ChapterHtmlSlimParser` should skip `<img>` nodes with `data-AmznRemoved-M8` to avoid duplicate stacked images.
 - After image/layout pipeline changes that affect cached EPUB output, clear the affected `.crosspoint/epub_<hash>/` cache if behavior looks stale.
+- A new *layout-affecting* reader setting silently has no effect unless wired into all three: (1) the section cache key in `lib/Epub/Epub/Section.cpp` (+ bump `SECTION_FILE_VERSION` and document in `docs/file-formats.md`); (2) `ReaderLayoutSettingsSnapshot` in `EpubReaderMenuActivity.cpp` (struct + `operator==` + `captureReaderLayoutSettings`), which is what gates the reader's `section.reset()` re-layout — omit it and "changing the value does nothing"; (3) the correct reader submenu builder in `SettingsList.h` (e.g. `buildReaderPageLayoutSettingsList`, not the grouped list). `lib/Epub` stays decoupled from `SETTINGS` — pass params in.
 
 ## Misc Repo Gotchas
 

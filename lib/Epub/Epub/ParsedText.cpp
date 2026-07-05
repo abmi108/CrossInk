@@ -600,7 +600,8 @@ int ParsedText::resolveFirstLineIndent(const bool isFirstLine, const GfxRenderer
 // Consumes data to minimize memory usage
 bool ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fontId, const uint16_t viewportWidth,
                                        const std::function<void(std::shared_ptr<TextBlock>)>& processLine,
-                                       const bool includeLastLine) {
+                                       const bool includeLastLine, const AvoidZone& avoid, const int startY,
+                                       const int lineHeight, const int viewportHeight) {
   if (words.empty()) {
     return true;
   }
@@ -651,7 +652,17 @@ bool ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fo
   auto wordWidths = calculateWordWidths(renderer, fontId);
 
   std::vector<size_t> lineBreakIndices;
-  if (hyphenationEnabled) {
+  // Per-line horizontal insets, populated only on the avoid-zone path. Empty
+  // otherwise, so extractLine falls back to zero insets (unchanged behavior).
+  std::vector<int16_t> avoidLeftInset;
+  std::vector<int16_t> avoidRightInset;
+  const bool useAvoid = avoid.active && lineHeight > 0 && viewportHeight > 0;
+  if (useAvoid) {
+    // Greedy width-per-line layout that reflows lines nearest the dead-pixel patch.
+    lineBreakIndices =
+        computeAvoidLineBreaks(renderer, fontId, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore, avoid, startY,
+                               lineHeight, viewportHeight, avoidLeftInset, avoidRightInset);
+  } else if (hyphenationEnabled) {
     // Use greedy layout that can split words mid-loop when a hyphenated prefix fits.
     lineBreakIndices =
         computeHyphenatedLineBreaks(renderer, fontId, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore);
@@ -665,8 +676,10 @@ bool ParsedText::layoutAndExtractLines(const GfxRenderer& renderer, const int fo
   const size_t lineCount = includeLastLine ? lineBreakIndices.size() : lineBreakIndices.size() - 1;
 
   for (size_t i = 0; i < lineCount; ++i) {
+    const int leftInset = (useAvoid && i < avoidLeftInset.size()) ? avoidLeftInset[i] : 0;
+    const int rightInset = (useAvoid && i < avoidRightInset.size()) ? avoidRightInset[i] : 0;
     if (!extractLine(layoutArena, i, pageWidth, wordWidths, wordContinues, wordNoSpaceBefore, lineBreakIndices,
-                     processLine, renderer, fontId)) {
+                     processLine, renderer, fontId, leftInset, rightInset)) {
       return false;
     }
   }
@@ -885,6 +898,94 @@ std::vector<size_t> ParsedText::computeHyphenatedLineBreaks(const GfxRenderer& r
   return lineBreakIndices;
 }
 
+std::vector<size_t> ParsedText::computeAvoidLineBreaks(const GfxRenderer& renderer, const int fontId,
+                                                       const int pageWidth, std::vector<uint16_t>& wordWidths,
+                                                       std::vector<bool>& continuesVec,
+                                                       std::vector<bool>& noSpaceBeforeVec, const AvoidZone& avoid,
+                                                       const int startY, const int lineHeight,
+                                                       const int viewportHeight, std::vector<int16_t>& outLeftInset,
+                                                       std::vector<int16_t>& outRightInset) {
+  const int firstLineIndent = resolveFirstLineIndent(true, renderer, fontId);
+
+  // The avoid band spans [bandTop, bandBottom) in page-relative Y. A line whose
+  // top falls inside the band gets the horizontal inset on the patch side.
+  const int bandHeight = std::min(static_cast<int>(avoid.lines) * lineHeight, viewportHeight);
+  const int bandTop = avoid.bandAtBottom ? std::max(0, viewportHeight - bandHeight) : 0;
+  const int bandBottom = avoid.bandAtBottom ? viewportHeight : bandHeight;
+
+  std::vector<size_t> lineBreakIndices;
+  size_t currentIndex = 0;
+  bool isFirstLine = true;
+  int predictedY = startY;
+
+  auto currentTokenAttaches = [&](const size_t index) { return index < wordWidths.size() && continuesVec[index]; };
+
+  while (currentIndex < wordWidths.size()) {
+    // Mirror addLineToPage's pagination check so predicted Y matches where the
+    // packer will actually place this line (page top resets to 0).
+    if (predictedY + lineHeight > viewportHeight) {
+      predictedY = 0;
+    }
+    const bool inBand = predictedY >= bandTop && predictedY < bandBottom;
+    const int leftInset = (inBand && !avoid.insetOnRight) ? avoid.insetPx : 0;
+    const int rightInset = (inBand && avoid.insetOnRight) ? avoid.insetPx : 0;
+
+    const size_t lineStart = currentIndex;
+    int lineWidth = 0;
+    const int indent = isFirstLine ? firstLineIndent : 0;
+    const int effectivePageWidth = std::max(1, pageWidth - indent - leftInset - rightInset);
+
+    while (currentIndex < wordWidths.size()) {
+      const bool isFirstWord = currentIndex == lineStart;
+      int spacing = 0;
+      if (!isFirstWord) {
+        spacing = naturalGapBeforeToken(renderer, fontId, words[currentIndex - 1], words[currentIndex],
+                                        wordStyles[currentIndex - 1], continuesVec[currentIndex],
+                                        noSpaceBeforeVec[currentIndex], wordGuideDotBefore[currentIndex]);
+      }
+      const int candidateWidth = spacing + wordWidths[currentIndex];
+
+      if (lineWidth + candidateWidth <= effectivePageWidth) {
+        lineWidth += candidateWidth;
+        ++currentIndex;
+        continue;
+      }
+
+      // Word overflows the (possibly narrowed) line. Hyphenate a prefix when
+      // hyphenation is on, or when it is an oversized first word that must be
+      // split to fit at all (fallback breaks, matching the default breaker).
+      const int availableWidth = effectivePageWidth - lineWidth - spacing;
+      const bool allowFallbackBreaks = isFirstWord;
+      if (availableWidth > 0 && (hyphenationEnabled || isFirstWord) &&
+          hyphenateWordAtIndex(currentIndex, availableWidth, renderer, fontId, wordWidths, allowFallbackBreaks)) {
+        lineWidth += spacing + wordWidths[currentIndex];
+        ++currentIndex;
+        break;
+      }
+      // Could not split: force at least one word per line to avoid an infinite
+      // loop. An oversized word may spill into the inset (rare, acceptable).
+      if (currentIndex == lineStart) {
+        lineWidth += candidateWidth;
+        ++currentIndex;
+      }
+      break;
+    }
+
+    // Don't strand a continuation token at the start of the next line.
+    while (currentIndex > lineStart + 1 && currentTokenAttaches(currentIndex)) {
+      --currentIndex;
+    }
+
+    lineBreakIndices.push_back(currentIndex);
+    outLeftInset.push_back(static_cast<int16_t>(leftInset));
+    outRightInset.push_back(static_cast<int16_t>(rightInset));
+    predictedY += lineHeight;
+    isFirstLine = false;
+  }
+
+  return lineBreakIndices;
+}
+
 // Splits words[wordIndex] into prefix (adding a hyphen only when needed) and remainder when a legal breakpoint fits the
 // available width.
 bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availableWidth, const GfxRenderer& renderer,
@@ -1059,7 +1160,8 @@ bool ParsedText::extractLine(Arena& scratchArena, const size_t breakIndex, const
                              const std::vector<uint16_t>& wordWidths, const std::vector<bool>& continuesVec,
                              const std::vector<bool>& noSpaceBeforeVec, const std::vector<size_t>& lineBreakIndices,
                              const std::function<void(std::shared_ptr<TextBlock>)>& processLine,
-                             const GfxRenderer& renderer, const int fontId) {
+                             const GfxRenderer& renderer, const int fontId, const int extraLeftInset,
+                             const int extraRightInset) {
   const size_t lineBreak = lineBreakIndices[breakIndex];
   const size_t lastBreakAt = breakIndex > 0 ? lineBreakIndices[breakIndex - 1] : 0;
   size_t lineWordCount = lineBreak - lastBreakAt;
@@ -1113,8 +1215,9 @@ bool ParsedText::extractLine(Arena& scratchArena, const size_t breakIndex, const
     }
   }
 
-  // Calculate spacing (account for indent reducing effective page width on first line)
-  const int effectivePageWidth = pageWidth - firstLineIndent;
+  // Calculate spacing (account for indent reducing effective page width on first line,
+  // and for dead-pixel avoid-zone insets narrowing this line on one or both sides).
+  const int effectivePageWidth = std::max(1, pageWidth - firstLineIndent - extraLeftInset - extraRightInset);
   const bool isLastLine = breakIndex == lineBreakIndices.size() - 1;
   const CssTextAlign effectiveAlignment =
       (blockStyle.isRtl && !blockStyle.textAlignDefined && blockStyle.alignment == CssTextAlign::Left)
@@ -1316,6 +1419,16 @@ bool ParsedText::extractLine(Arena& scratchArena, const size_t breakIndex, const
           xpos += lineWordWidths[wordIdx] + gap;
         }
       }
+    }
+  }
+
+  // Dead-pixel avoid zone: shift the whole line right by the left inset. The
+  // reduced effectivePageWidth above already kept the content within the
+  // narrowed usable width, so this uniform shift positions it clear of a
+  // left-side patch (a right-side inset uses extraLeftInset == 0, no shift).
+  if (extraLeftInset != 0) {
+    for (size_t i = 0; i < lineXPos.size(); ++i) {
+      lineXPos[i] = static_cast<int16_t>(lineXPos[i] + extraLeftInset);
     }
   }
 

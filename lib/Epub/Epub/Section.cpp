@@ -1,6 +1,7 @@
 #include "Section.h"
 
 #include <Arduino.h>
+#include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -14,14 +15,48 @@
 
 namespace {
 constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
-// v41: busts public v40 caches for updated text/layout metadata in this release.
-constexpr uint8_t SECTION_FILE_VERSION = 41;
+// v42: adds the dead-pixel avoid-zone key to the header (reflows lines near a
+// hardware dead-pixel patch); busts v41 caches so layouts regenerate once.
+constexpr uint8_t SECTION_FILE_VERSION = 42;
 constexpr uint16_t INITIAL_SECTION_PAGE_LUT_ENTRIES = 1024;
 constexpr uint32_t HEADER_SIZE = sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) + sizeof(int) + sizeof(float) +
                                  sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) +
                                  sizeof(uint16_t) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(bool) +
-                                 sizeof(bool) + sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t) +
-                                 sizeof(uint32_t) + sizeof(uint32_t);
+                                 sizeof(bool) + sizeof(uint8_t) + sizeof(uint32_t) /* avoidZoneKey */ +
+                                 sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t);
+
+// Map the physical top-right dead-pixel patch into oriented content-space
+// geometry for the current orientation. Returns an inactive zone when the
+// feature is disabled (0 lines / 0 inset) or the viewport width is unknown.
+AvoidZone resolveAvoidZone(const AvoidZoneParams& params, const GfxRenderer::Orientation orientation,
+                           const uint16_t viewportWidth) {
+  AvoidZone zone;
+  if (params.lines == 0 || params.insetPct == 0 || viewportWidth == 0) {
+    return zone;
+  }
+  zone.active = true;
+  zone.lines = params.lines;
+  zone.insetPx = static_cast<uint16_t>(static_cast<uint32_t>(viewportWidth) * params.insetPct / 100);
+  switch (orientation) {
+    case GfxRenderer::Orientation::Portrait:
+      zone.bandAtBottom = false;
+      zone.insetOnRight = true;
+      break;
+    case GfxRenderer::Orientation::LandscapeClockwise:
+      zone.bandAtBottom = true;
+      zone.insetOnRight = true;
+      break;
+    case GfxRenderer::Orientation::PortraitInverted:
+      zone.bandAtBottom = true;
+      zone.insetOnRight = false;
+      break;
+    case GfxRenderer::Orientation::LandscapeCounterClockwise:
+      zone.bandAtBottom = false;
+      zone.insetOnRight = false;
+      break;
+  }
+  return zone;
+}
 
 struct PageLutEntry {
   uint32_t fileOffset;
@@ -77,7 +112,8 @@ bool Section::writeSectionFileHeader(const int fontId, const float lineCompressi
                                      const uint16_t viewportWidth, const uint16_t viewportHeight,
                                      const bool hyphenationEnabled, const bool embeddedStyle,
                                      const uint8_t imageRendering, const bool bionicReadingEnabled,
-                                     const bool guideReadingEnabled, const EpubRenderMode renderMode) {
+                                     const bool guideReadingEnabled, const EpubRenderMode renderMode,
+                                     const AvoidZoneParams& avoid) {
   if (!file) {
     LOG_DBG("SCT", "File not open for writing header");
     return false;
@@ -87,9 +123,10 @@ bool Section::writeSectionFileHeader(const int fontId, const float lineCompressi
                                    sizeof(forceParagraphIndents) + sizeof(paragraphAlignment) + sizeof(viewportWidth) +
                                    sizeof(viewportHeight) + sizeof(pageCount) + sizeof(hyphenationEnabled) +
                                    sizeof(embeddedStyle) + sizeof(imageRendering) + sizeof(bionicReadingEnabled) +
-                                   sizeof(guideReadingEnabled) + sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t) +
-                                   sizeof(uint32_t) + sizeof(uint32_t),
+                                   sizeof(guideReadingEnabled) + sizeof(uint8_t) + sizeof(uint32_t) /* avoidZoneKey */ +
+                                   sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
                 "Header size mismatch");
+  const uint32_t avoidZoneKey = resolveAvoidZone(avoid, renderer.getOrientation(), viewportWidth).cacheKey();
   return serialization::tryWritePod(file, SECTION_CACHE_MAGIC) &&
          serialization::tryWritePod(file, SECTION_FILE_VERSION) && serialization::tryWritePod(file, fontId) &&
          serialization::tryWritePod(file, lineCompression) && serialization::tryWritePod(file, extraParagraphSpacing) &&
@@ -100,6 +137,7 @@ bool Section::writeSectionFileHeader(const int fontId, const float lineCompressi
          serialization::tryWritePod(file, bionicReadingEnabled) &&
          serialization::tryWritePod(file, guideReadingEnabled) &&
          serialization::tryWritePod(file, static_cast<uint8_t>(renderMode)) &&
+         serialization::tryWritePod(file, avoidZoneKey) &&
          serialization::tryWritePod(file,
                                     pageCount) &&  // Placeholder for page count (will be initially 0, patched later)
          serialization::tryWritePod(file, static_cast<uint32_t>(0)) &&  // Placeholder for LUT offset (patched later)
@@ -116,7 +154,7 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
                               const uint16_t viewportWidth, const uint16_t viewportHeight,
                               const bool hyphenationEnabled, const bool embeddedStyle, const uint8_t imageRendering,
                               const bool bionicReadingEnabled, const bool guideReadingEnabled,
-                              const EpubRenderMode renderMode) {
+                              const EpubRenderMode renderMode, const AvoidZoneParams& avoid) {
   if (!Storage.openFileForRead("SCT", filePath, file)) {
     return false;
   }
@@ -164,6 +202,7 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
     bool fileBionicReadingEnabled;
     bool fileGuideReadingEnabled;
     uint8_t fileRenderMode;
+    uint32_t fileAvoidZoneKey;
     if (!serialization::tryReadPod(file, fileFontId) || !serialization::tryReadPod(file, fileLineCompression) ||
         !serialization::tryReadPod(file, fileExtraParagraphSpacing) ||
         !serialization::tryReadPod(file, fileForceParagraphIndents) ||
@@ -172,20 +211,22 @@ bool Section::loadSectionFile(const int fontId, const float lineCompression, con
         !serialization::tryReadPod(file, fileHyphenationEnabled) ||
         !serialization::tryReadPod(file, fileEmbeddedStyle) || !serialization::tryReadPod(file, fileImageRendering) ||
         !serialization::tryReadPod(file, fileBionicReadingEnabled) ||
-        !serialization::tryReadPod(file, fileGuideReadingEnabled) || !serialization::tryReadPod(file, fileRenderMode)) {
+        !serialization::tryReadPod(file, fileGuideReadingEnabled) || !serialization::tryReadPod(file, fileRenderMode) ||
+        !serialization::tryReadPod(file, fileAvoidZoneKey)) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: truncated section header");
       clearCache();
       return false;
     }
 
+    const uint32_t avoidZoneKey = resolveAvoidZone(avoid, renderer.getOrientation(), viewportWidth).cacheKey();
     if (fontId != fileFontId || lineCompression != fileLineCompression ||
         extraParagraphSpacing != fileExtraParagraphSpacing || forceParagraphIndents != fileForceParagraphIndents ||
         paragraphAlignment != fileParagraphAlignment || viewportWidth != fileViewportWidth ||
         viewportHeight != fileViewportHeight || hyphenationEnabled != fileHyphenationEnabled ||
         embeddedStyle != fileEmbeddedStyle || imageRendering != fileImageRendering ||
         bionicReadingEnabled != fileBionicReadingEnabled || guideReadingEnabled != fileGuideReadingEnabled ||
-        static_cast<uint8_t>(renderMode) != fileRenderMode) {
+        static_cast<uint8_t>(renderMode) != fileRenderMode || avoidZoneKey != fileAvoidZoneKey) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: Parameters do not match");
       clearCache();
@@ -228,7 +269,8 @@ bool Section::createSectionFile(const int fontId, const float lineCompression, c
                                 const bool bionicReadingEnabled, const bool guideReadingEnabled,
                                 const std::function<void()>& popupFn, bool* imagesWereSuppressed,
                                 bool* layoutAbortedForLowMemory, const EpubRenderMode renderMode,
-                                const SectionBuildOptions buildOptions) {
+                                const SectionBuildOptions buildOptions, const AvoidZoneParams& avoid) {
+  const AvoidZone resolvedAvoidZone = resolveAvoidZone(avoid, renderer.getOrientation(), viewportWidth);
   const auto localPath = epub->getSpineItem(spineIndex).href;
   const auto tmpHtmlPath = epub->getCachePath() + "/.tmp_" + std::to_string(spineIndex) + ".html";
   const auto tmpSectionPath = filePath + ".tmp";
@@ -296,7 +338,7 @@ bool Section::createSectionFile(const int fontId, const float lineCompression, c
   }
   if (!writeSectionFileHeader(fontId, lineCompression, extraParagraphSpacing, forceParagraphIndents, paragraphAlignment,
                               viewportWidth, viewportHeight, hyphenationEnabled, embeddedStyle, imageRendering,
-                              effectiveBionicReadingEnabled, effectiveGuideReadingEnabled, renderMode)) {
+                              effectiveBionicReadingEnabled, effectiveGuideReadingEnabled, renderMode, avoid)) {
     LOG_ERR("SCT", "Failed to write section header");
     file.close();
     Storage.remove(tmpSectionPath.c_str());
@@ -380,7 +422,8 @@ bool Section::createSectionFile(const int fontId, const float lineCompression, c
         lut[lutCount++] = {fileOffset, paragraphIndex, listItemIndex};
       },
       embeddedStyle, contentBase, imageBasePath, imageRendering, std::move(tocAnchors), popupFn, cssParser, renderMode,
-      buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{}, buildOptions.previewMaxPages);
+      buildOptions.isPreview() ? std::string(buildOptions.previewAnchor) : std::string{}, buildOptions.previewMaxPages,
+      resolvedAvoidZone);
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   LOG_DBG("SCT", "Parser start: spine=%d free=%u maxAlloc=%u", spineIndex, ESP.getFreeHeap(), ESP.getMaxAllocHeap());
   success = visitor.parseAndBuildPages();

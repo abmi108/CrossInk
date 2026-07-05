@@ -229,18 +229,23 @@ Binary layout:
 
 ## `section.bin`
 
-### Version 41
+### Version 42
 
 Each file in `sections/*.bin` stores one laid-out spine section. The header is
 also the cache-busting key: if any layout-affecting setting differs from the
 current reader settings, the section is discarded and rebuilt.
 
-Version 41 includes:
+Version 42 adds a `avoidZoneKey` field to the header (dead-pixel corner
+avoidance: reflowing the lines nearest a hardware dead-pixel patch). The key
+folds the affected line count, horizontal inset, and orientation-derived corner
+so tuning or rotating regenerates the layout. Version 42 busts v41 caches.
+
+Version 42 includes:
 
 - cache-busting fields for font, line compression, extra paragraph spacing,
   forced paragraph indents, paragraph alignment, viewport size, hyphenation,
-  embedded CSS, image rendering mode, Bionic Reading, Guide Dots, and EPUB
-  render mode
+  embedded CSS, image rendering mode, Bionic Reading, Guide Dots, EPUB
+  render mode, and the dead-pixel avoid-zone key
 - page offset LUT
 - anchor-to-page map for fragment and footnote navigation
 - paragraph and list-item LUTs used by KOReader sync page refinement
@@ -259,7 +264,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 41
+#define EXPECTED_VERSION 42
 #define MAX_STRING_LENGTH 65535
 #define FOOTNOTE_NUMBER_LEN 32
 #define FOOTNOTE_HREF_LEN 96
@@ -460,6 +465,7 @@ struct SectionBin {
     bool bionicReadingEnabled;
     bool guideReadingEnabled;
     u8 renderMode; // 0 = CrossInk Default, 1 = Balanced, 2 = Light
+    u32 avoidZoneKey; // dead-pixel corner avoidance: lines/inset/corner fingerprint (0 = disabled)
 
     u16 pageCount;
     u32 pageLutOffset;

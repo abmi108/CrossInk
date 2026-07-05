@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "AvoidZone.h"
 #include "blocks/BlockStyle.h"
 #include "blocks/TextBlock.h"
 
@@ -45,6 +46,15 @@ class ParsedText {
   std::vector<size_t> computeHyphenatedLineBreaks(const GfxRenderer& renderer, int fontId, int pageWidth,
                                                   std::vector<uint16_t>& wordWidths, std::vector<bool>& continuesVec,
                                                   std::vector<bool>& noSpaceBeforeVec);
+  // Greedy breaker used only when the dead-pixel avoid zone is active. Varies the
+  // usable width per line based on each line's predicted page-Y (mirroring the
+  // packer's pagination) so lines nearest the patch wrap inward. Emits the
+  // per-line horizontal insets alongside the break indices.
+  std::vector<size_t> computeAvoidLineBreaks(const GfxRenderer& renderer, int fontId, int pageWidth,
+                                             std::vector<uint16_t>& wordWidths, std::vector<bool>& continuesVec,
+                                             std::vector<bool>& noSpaceBeforeVec, const AvoidZone& avoid, int startY,
+                                             int lineHeight, int viewportHeight, std::vector<int16_t>& outLeftInset,
+                                             std::vector<int16_t>& outRightInset);
   bool hyphenateWordAtIndex(size_t wordIndex, int availableWidth, const GfxRenderer& renderer, int fontId,
                             std::vector<uint16_t>& wordWidths, bool allowFallbackBreaks);
   bool splitPathologicalTokenAtIndex(size_t wordIndex, int availableWidth, const GfxRenderer& renderer, int fontId,
@@ -53,7 +63,7 @@ class ParsedText {
                    const std::vector<bool>& continuesVec, const std::vector<bool>& noSpaceBeforeVec,
                    const std::vector<size_t>& lineBreakIndices,
                    const std::function<void(std::shared_ptr<TextBlock>)>& processLine, const GfxRenderer& renderer,
-                   int fontId);
+                   int fontId, int extraLeftInset = 0, int extraRightInset = 0);
   std::vector<uint16_t> calculateWordWidths(const GfxRenderer& renderer, int fontId);
 
  public:
@@ -77,5 +87,6 @@ class ParsedText {
   bool isEmpty() const { return words.empty(); }
   bool layoutAndExtractLines(const GfxRenderer& renderer, int fontId, uint16_t viewportWidth,
                              const std::function<void(std::shared_ptr<TextBlock>)>& processLine,
-                             bool includeLastLine = true);
+                             bool includeLastLine = true, const AvoidZone& avoid = {}, int startY = 0,
+                             int lineHeight = 0, int viewportHeight = 0);
 };

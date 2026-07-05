@@ -324,6 +324,14 @@ void ReaderOptionsActivity::toggleCurrentSetting() {
       openScreenMarginPicker(setting);
       return;
     }
+    if (setting.valuePtr == &CrossPointSettings::readerAvoidLines) {
+      openAvoidZonePicker(setting, /*isPercent=*/false);
+      return;
+    }
+    if (setting.valuePtr == &CrossPointSettings::readerAvoidInsetPct) {
+      openAvoidZonePicker(setting, /*isPercent=*/true);
+      return;
+    }
     const int8_t cur = SETTINGS.*(setting.valuePtr);
     if (cur + setting.valueRange.step > setting.valueRange.max) {
       SETTINGS.*(setting.valuePtr) = setting.valueRange.min;
@@ -377,6 +385,28 @@ void ReaderOptionsActivity::openLineHeightPicker() {
         if (!result.isCancelled) {
           SETTINGS.lineHeightPercent = CrossPointSettings::clampedLineHeightPercent(
               static_cast<uint8_t>(std::get<IntervalResult>(result.data).value));
+          persistReaderSettings();
+        }
+        requestUpdate();
+      });
+}
+
+void ReaderOptionsActivity::openAvoidZonePicker(const SettingInfo& setting, const bool isPercent) {
+  if (setting.valuePtr == nullptr) return;
+  const SettingInfo selectedSetting = setting;
+  // Reuse the reader-backed interval picker (as line spacing does) so the reader
+  // page stays visible behind the value while tuning; the reflow applies when the
+  // value is confirmed and the section cache regenerates.
+  startActivityForResult(
+      std::make_unique<IntervalSelectionActivity>(
+          renderer, mappedInput, "ReaderOptionsAvoidZone", selectedSetting.nameId, StrId::STR_NONE_OPT,
+          SETTINGS.*(selectedSetting.valuePtr), selectedSetting.valueRange.min, selectedSetting.valueRange.max,
+          selectedSetting.valueRange.step, selectedSetting.valueRange.step, StrId::STR_NONE_OPT,
+          /*readerActivity=*/true, /*allowPowerAsConfirm=*/true, /*ignoreInitialConfirmRelease=*/false,
+          /*showPercentValue=*/isPercent),
+      [this, selectedSetting](const ActivityResult& result) {
+        if (!result.isCancelled && selectedSetting.valuePtr != nullptr) {
+          SETTINGS.*(selectedSetting.valuePtr) = static_cast<uint8_t>(std::get<IntervalResult>(result.data).value);
           persistReaderSettings();
         }
         requestUpdate();
@@ -485,8 +515,14 @@ void ReaderOptionsActivity::render(RenderLock&&) {
                                   (*currentSettings)[selectedIndex].valuePtr == &CrossPointSettings::lineHeightPercent;
   const bool selectedScreenMargin = selectedIndex >= 0 && selectedIndex < settingsCount &&
                                     (*currentSettings)[selectedIndex].valuePtr == &CrossPointSettings::screenMargin;
+  const bool selectedAvoidZone =
+      selectedIndex >= 0 && selectedIndex < settingsCount &&
+      ((*currentSettings)[selectedIndex].valuePtr == &CrossPointSettings::readerAvoidLines ||
+       (*currentSettings)[selectedIndex].valuePtr == &CrossPointSettings::readerAvoidInsetPct);
   const auto labels = mappedInput.mapLabels(
-      tr(STR_BACK), (currentIsAction || selectedLineHeight || selectedScreenMargin) ? tr(STR_SELECT) : tr(STR_TOGGLE),
+      tr(STR_BACK),
+      (currentIsAction || selectedLineHeight || selectedScreenMargin || selectedAvoidZone) ? tr(STR_SELECT)
+                                                                                           : tr(STR_TOGGLE),
       tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4, true);
 

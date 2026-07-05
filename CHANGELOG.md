@@ -1,4 +1,13 @@
 # Changelog
+## [Unreleased]
+
+### Added
+- `Two-Line Header` display setting draws the UI header on two rows, dropping the battery indicator to a second line on the left so a dead-pixel patch in the top-right corner stays clear. Off by default; available under Settings → Display.
+- Dead-pixel corner avoidance for the reader: `Dead-Pixel Lines` and `Dead-Pixel Width %` reader options reflow the text lines nearest a hardware dead-pixel patch inward so words wrap clear of the damaged area. When the patch maps to the oriented bottom (landscape/inverted), the status bar's page numbers, progress bar, and battery are also inset away from it. The affected corner tracks the current orientation (portrait, landscape, and inverted), and both values are tunable with the reader visible behind the picker. Off by default (0 lines); available under Settings → Reader → Page Layout.
+
+### Changed
+- The EPUB section layout cache format is now version 42 (adds the dead-pixel avoid-zone key). Books re-lay-out once on first open after updating; no action needed.
+
 ## [v1.3.4] - 2026-06-24
 
 ### Added

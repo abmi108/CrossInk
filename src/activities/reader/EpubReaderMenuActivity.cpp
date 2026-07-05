@@ -46,6 +46,8 @@ struct ReaderLayoutSettingsSnapshot {
   uint8_t bionicReadingEnabled;
   uint8_t guideReadingEnabled;
   uint8_t epubRenderMode;
+  uint8_t readerAvoidLines;
+  uint8_t readerAvoidInsetPct;
   char sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName)] = {};
 
   bool operator==(const ReaderLayoutSettingsSnapshot& other) const {
@@ -58,6 +60,7 @@ struct ReaderLayoutSettingsSnapshot {
            extraParagraphSpacing == other.extraParagraphSpacing &&
            forceParagraphIndents == other.forceParagraphIndents && bionicReadingEnabled == other.bionicReadingEnabled &&
            guideReadingEnabled == other.guideReadingEnabled && epubRenderMode == other.epubRenderMode &&
+           readerAvoidLines == other.readerAvoidLines && readerAvoidInsetPct == other.readerAvoidInsetPct &&
            std::strncmp(sdFontFamilyName, other.sdFontFamilyName, sizeof(sdFontFamilyName)) == 0;
   }
   bool operator!=(const ReaderLayoutSettingsSnapshot& other) const { return !(*this == other); }
@@ -82,6 +85,8 @@ ReaderLayoutSettingsSnapshot captureReaderLayoutSettings() {
       SETTINGS.bionicReadingEnabled,
       SETTINGS.guideReadingEnabled,
       SETTINGS.epubRenderMode,
+      SETTINGS.readerAvoidLines,
+      SETTINGS.readerAvoidInsetPct,
   };
   std::strncpy(snapshot.sdFontFamilyName, SETTINGS.sdFontFamilyName, sizeof(snapshot.sdFontFamilyName) - 1);
   snapshot.sdFontFamilyName[sizeof(snapshot.sdFontFamilyName) - 1] = '\0';

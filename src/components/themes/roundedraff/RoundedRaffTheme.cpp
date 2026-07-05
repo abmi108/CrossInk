@@ -91,10 +91,21 @@ void RoundedRaffTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const 
   const int maxTitleWidth = std::max(0, batteryGroupLeftX - 20 - titleX);
   auto headerTitle = renderer.truncatedText(kTitleFontId, title, maxTitleWidth, EpdFontFamily::BOLD);
   renderer.drawText(kTitleFontId, titleX, titleY, headerTitle.c_str(), true, EpdFontFamily::BOLD);
-  drawBatteryRight(
-      renderer,
-      Rect{batteryIconX, batteryY, RoundedRaffMetrics::values.batteryWidth, RoundedRaffMetrics::values.batteryHeight},
-      showBatteryPercentage);
+  if (SETTINGS.headerTwoLine && !isHomeHeader) {
+    // Two-line header: drop the battery to a second row on the left so the
+    // top-right corner (possible dead-pixel patch) stays clear. The right-side
+    // clear above already wiped any prior battery draw from that corner.
+    const int secondRowY = rect.y + RoundedRaffMetrics::values.batteryBarHeight;
+    drawBatteryLeft(renderer,
+                    Rect{titleX, secondRowY, RoundedRaffMetrics::values.batteryWidth,
+                         RoundedRaffMetrics::values.batteryHeight},
+                    showBatteryPercentage);
+  } else {
+    drawBatteryRight(renderer,
+                     Rect{batteryIconX, batteryY, RoundedRaffMetrics::values.batteryWidth,
+                          RoundedRaffMetrics::values.batteryHeight},
+                     showBatteryPercentage);
+  }
   drawTopStatusBarClock(renderer, rect.y, nullptr, readerContext, readerContext ? 0 : kHeaderClockYOffset);
 }
 

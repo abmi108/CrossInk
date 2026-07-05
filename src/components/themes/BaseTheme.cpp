@@ -380,12 +380,30 @@ void BaseTheme::drawHeader(const GfxRenderer& renderer, Rect rect, const char* t
 
   const bool showBatteryPercentage =
       SETTINGS.hideBatteryPercentage != CrossPointSettings::HIDE_BATTERY_PERCENTAGE::HIDE_ALWAYS;
-  // Position icon at right edge, drawBatteryRight will place text to the left
+  // Position icon at right edge, drawBatteryRight will place text to the left.
+  // batteryX is also reused below to reserve room so the title never reaches the
+  // top-right corner, whether or not the battery is drawn there.
   const int batteryX = rect.x + rect.width - 12 - BaseMetrics::values.batteryWidth;
   const int batteryY = rect.y + homeHeaderTopInset;
-  drawBatteryRight(renderer,
-                   Rect{batteryX, batteryY, BaseMetrics::values.batteryWidth, BaseMetrics::values.batteryHeight},
-                   showBatteryPercentage);
+  if (SETTINGS.headerTwoLine) {
+    // Two-line header: drop the battery cluster to a second row on the left so a
+    // dead-pixel patch in the top-right corner stays clear. The title keeps its
+    // right-corner reservation (via batteryX below), leaving that corner empty.
+    const int secondRowY = rect.y + BaseMetrics::values.batteryBarHeight;
+    const int secondRowX = rect.x + BaseMetrics::values.contentSidePadding;
+    // Clear the second-row cluster region so stale percentage digits do not
+    // linger across partial refreshes (e.g. 100% -> 99%).
+    constexpr int maxClusterWidth = 80;
+    renderer.fillRect(secondRowX, secondRowY, maxClusterWidth, BaseMetrics::values.batteryHeight + 8, false);
+    drawBatteryLeft(
+        renderer,
+        Rect{secondRowX, secondRowY, BaseMetrics::values.batteryWidth, BaseMetrics::values.batteryHeight},
+        showBatteryPercentage);
+  } else {
+    drawBatteryRight(renderer,
+                     Rect{batteryX, batteryY, BaseMetrics::values.batteryWidth, BaseMetrics::values.batteryHeight},
+                     showBatteryPercentage);
+  }
 
   if (title) {
     int padding = rect.width - batteryX + BaseMetrics::values.batteryWidth;
@@ -757,6 +775,21 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
   int orientedMarginTop, orientedMarginRight, orientedMarginBottom, orientedMarginLeft;
   renderer.getOrientedViewableTRBL(&orientedMarginTop, &orientedMarginRight, &orientedMarginBottom,
                                    &orientedMarginLeft);
+
+  // Dead-pixel avoidance: the bottom status bar shares the oriented bottom edge
+  // with the dead-pixel patch in orientations where the physical top-right corner
+  // maps there (LandscapeClockwise -> bottom-right, PortraitInverted ->
+  // bottom-left). Inset the bar on the patch side so the page numbers, progress
+  // bar, and battery clear the damaged pixels. Portrait / LandscapeCCW keep the
+  // patch at the oriented top, so the bottom bar is untouched.
+  if (SETTINGS.readerAvoidLines > 0 && SETTINGS.readerAvoidInsetPct > 0) {
+    const int avoidInsetPx = renderer.getScreenWidth() * SETTINGS.readerAvoidInsetPct / 100;
+    if (renderer.getOrientation() == GfxRenderer::Orientation::LandscapeClockwise) {
+      orientedMarginRight += avoidInsetPx;
+    } else if (renderer.getOrientation() == GfxRenderer::Orientation::PortraitInverted) {
+      orientedMarginLeft += avoidInsetPx;
+    }
+  }
 
   // Draw Progress Text
   const auto screenHeight = renderer.getScreenHeight();
